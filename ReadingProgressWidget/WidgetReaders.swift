@@ -90,15 +90,31 @@ enum WidgetReaders {
     static func quotes() async -> WidgetLoad<[HardcoverService.ReadingJournalQuote]> {
         await load(kind: WidgetSync.quoteKind, freshFor: 3600, fallback: []) {
             let user = try await LibraryAPI.identity()
-            let data = try await LibraryAPI.request(quoteQuery, variables: ["userID": user.id])
-            // Sample the whole journal, not just its newest entries, then bound the cache.
-            return Array(try decodeQuotes(data).shuffled().prefix(250))
+            // The API returns rows in pages, so the query without paging only
+            // yields the newest page. Walk the whole journal, then sample it.
+            let all = try await allQuotes(userID: user.id)
+            return Array(all.shuffled().prefix(250))
         }
     }
 
+    /// Pages through every quote journal entry for the user, newest first.
+    /// Stops on a short page; `maxQuotes` is a safety ceiling for huge journals.
+    static func allQuotes(userID: Int, pageSize: Int = 100, maxQuotes: Int = 10_000) async throws -> [HardcoverService.ReadingJournalQuote] {
+        var collected: [HardcoverService.ReadingJournalQuote] = []
+        var offset = 0
+        while collected.count < maxQuotes {
+            let data = try await LibraryAPI.request(quoteQuery, variables: ["userID": userID, "limit": pageSize, "offset": offset])
+            let page = try decodeQuotes(data)
+            collected.append(contentsOf: page)
+            if page.count < pageSize { break }
+            offset += page.count
+        }
+        return collected
+    }
+
     static let quoteQuery = """
-    query WidgetQuotes($userID: Int!) {
-      reading_journals(where: {user_id: {_eq: $userID}, event: {_eq: "quote"}}, order_by: {id: desc}) {
+    query WidgetQuotes($userID: Int!, $limit: Int!, $offset: Int!) {
+      reading_journals(where: {user_id: {_eq: $userID}, event: {_eq: "quote"}}, order_by: {id: desc}, limit: $limit, offset: $offset) {
         id entry book_id created_at
         book { title contributions { author { name } } }
       }
