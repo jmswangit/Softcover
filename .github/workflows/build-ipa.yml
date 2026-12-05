@@ -37,7 +37,10 @@ jobs:
           sudo xcode-select -s "$PICK/Contents/Developer"
           xcodebuild -version
 
-      - name: Build unsigned IPA
+      - name: Build IPA (ad-hoc signed with project entitlements)
+        # Keychain (Hardcover login/API key) and app groups need the entitlements
+        # baked into the binary. A fully unsigned build has none, so AltStore's
+        # re-sign fails with "A required entitlement is not present".
         run: |
           set -euo pipefail
           xcodebuild \
@@ -46,13 +49,24 @@ jobs:
             -configuration Release \
             -sdk iphoneos \
             -derivedDataPath build \
-            CODE_SIGNING_ALLOWED=NO \
-            CODE_SIGNING_REQUIRED=NO \
-            CODE_SIGN_IDENTITY="" \
+            CODE_SIGN_STYLE=Manual \
+            CODE_SIGN_IDENTITY="-" \
+            DEVELOPMENT_TEAM="" \
+            CODE_SIGNING_REQUIRED=YES \
+            CODE_SIGNING_ALLOWED=YES \
             build
 
           APP="build/Build/Products/Release-iphoneos/Softcover.app"
           test -d "$APP"
+          for bin in "$APP/Softcover" "$APP/PlugIns/ReadingProgressWidgetExtension.appex/ReadingProgressWidgetExtension"; do
+            echo "== entitlements in $bin"
+            ENT=$(codesign -d --entitlements :- "$bin" 2>/dev/null || true)
+            echo "$ENT"
+            case "$ENT" in
+              *keychain-access-groups*) ;;
+              *) echo "keychain-access-groups missing from $bin" >&2; exit 1 ;;
+            esac
+          done
           rm -rf Payload && mkdir -p Payload
           cp -R "$APP" Payload/
           rm -f Softcover-unsigned.ipa
