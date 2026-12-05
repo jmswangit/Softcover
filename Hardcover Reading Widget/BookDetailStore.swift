@@ -60,6 +60,18 @@ final class BookDetailStore: ObservableObject {
         catch { if isCurrent(auth), metadataGeneration == generation { self.error = error.localizedDescription } }
     }
 
+    /// Author credits only. `cached_contributors` also holds illustrators, cover
+    /// artists and other roles, so prefer the role-filtered `contributions` list
+    /// and fall back to the cache only when that list is empty.
+    static func authorNames(from book: [String: Any]) -> String {
+        func names(_ rows: [[String: Any]]) -> [String] {
+            rows.compactMap { ($0["author"] as? [String: Any])?["name"] as? String ?? $0["name"] as? String }
+        }
+        let authors = names(book["contributions"] as? [[String: Any]] ?? [])
+        if !authors.isEmpty { return authors.joined(separator: ", ") }
+        return names(book["cached_contributors"] as? [[String: Any]] ?? []).joined(separator: ", ")
+    }
+
     static func decodeMetadata(_ data: Data) throws -> BookDetailMetadata {
         guard let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
               let content = root["data"] as? [String: Any],
@@ -71,9 +83,7 @@ final class BookDetailStore: ObservableObject {
             .decodedHTMLEntities.trimmingCharacters(in: .whitespacesAndNewlines)
         return BookDetailMetadata(
             title: book["title"] as? String ?? "",
-            author: (book["cached_contributors"] as? [[String: Any]] ?? []).compactMap {
-                ($0["author"] as? [String: Any])?["name"] as? String ?? $0["name"] as? String
-            }.joined(separator: ", "),
+            author: authorNames(from: book),
             coverURL: (book["image"] as? [String: Any])?["url"] as? String,
             releaseDate: book["release_date"] as? String,
             description: description?.isEmpty == false ? description : nil,

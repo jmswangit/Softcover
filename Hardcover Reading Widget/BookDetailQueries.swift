@@ -5,6 +5,7 @@ enum BookDetailQueries {
     query BookDetails($id: Int!) {
       books(where: {id: {_eq: $id}}, limit: 1) {
         id title description rating cached_tags cached_contributors release_date image { url }
+        contributions(where: {contribution: {_is_null: true}}, order_by: {id: asc}) { author { name } }
       }
     }
     """
