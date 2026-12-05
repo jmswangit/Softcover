@@ -2,6 +2,8 @@ name: Build IPA
 
 on:
   workflow_dispatch:
+  push:
+    branches: [fix/quote-widget-paging]
 
 concurrency:
   group: softcover-ipa-${{ github.ref }}
