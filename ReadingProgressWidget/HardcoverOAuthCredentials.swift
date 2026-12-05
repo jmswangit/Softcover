@@ -74,10 +74,49 @@ enum HardcoverOAuthError: LocalizedError {
     }
 }
 
+/// Resolves the shared keychain access group for whichever team signed this build.
+/// Hard-coding the developer's Team ID breaks re-signed copies (for example AltStore
+/// installs), because the signed entitlement uses the installer's team prefix.
+enum KeychainSharedGroup {
+    private static let suffix = ".komadori.Hardcover-Reading-Widget.shared"
+
+    static let name: String = {
+        if let prefix = probeTeamPrefix() { return prefix + suffix }
+        return "7G6FEZ22K2" + suffix
+    }()
+
+    /// Adds a throwaway item with no access group; the keychain reports the default
+    /// group this signed app got, shaped "TEAMID.bundle.id". Keep only the team prefix.
+    private static func probeTeamPrefix() -> String? {
+        let probeService = "komadori.softcover.team-probe"
+        let base: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: probeService,
+            kSecAttrAccount as String: "probe"
+        ]
+        SecItemDelete(base as CFDictionary)
+        var add = base
+        add[kSecValueData as String] = Data("p".utf8)
+        guard SecItemAdd(add as CFDictionary, nil) == errSecSuccess else { return nil }
+        defer { SecItemDelete(base as CFDictionary) }
+
+        var query = base
+        query[kSecReturnAttributes as String] = true
+        query[kSecMatchLimit as String] = kSecMatchLimitOne
+        var item: CFTypeRef?
+        guard SecItemCopyMatching(query as CFDictionary, &item) == errSecSuccess,
+              let attrs = item as? [String: Any],
+              let group = attrs[kSecAttrAccessGroup as String] as? String,
+              let dot = group.firstIndex(of: ".") else { return nil }
+        let prefix = String(group[..<dot])
+        return prefix.isEmpty ? nil : prefix
+    }
+}
+
 enum HardcoverOAuthCredentialsStore {
     private static let service = "komadori.softcover.oauth"
     private static let account = "hardcover"
-    private static let accessGroup = "7G6FEZ22K2.komadori.Hardcover-Reading-Widget.shared"
+    private static var accessGroup: String { KeychainSharedGroup.name }
 
     private static var baseQuery: [String: Any] {
         [
@@ -132,7 +171,7 @@ enum HardcoverOAuthCredentialsStore {
 enum HardcoverLegacyAPIKeyStore {
     private static let service = "komadori.softcover.oauth"
     private static let account = "hardcover-legacy-api-key"
-    private static let accessGroup = "7G6FEZ22K2.komadori.Hardcover-Reading-Widget.shared"
+    private static var accessGroup: String { KeychainSharedGroup.name }
 
     private static var baseQuery: [String: Any] {
         [
